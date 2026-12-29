@@ -139,128 +139,20 @@ end
 -- stm *****************> sort by desc. rank, steel cards to the right
 -- fist ****************> sort by asc. rank, steel cards to the right
 -- baron + stm ---------> queens, kings, garbage
--- baron + fist ********> same as (fist)
+-- baron + fist ********> same as (fist), but treat kings as steel
 -- stm + fist **********> same as (fist)
--- baron + stm + fist **> same as (fist)
---TODO(denneyl): if there's no steel in hand for the starred items, don't do weird sorting
+-- baron + stm + fist **> same as (baron + fist)
 local function create_piles(is_baron, is_shoot_the_moon, is_raised_fist)
-    local piles = {}
     local is_ascending = false
-    if is_raised_fist then
-        is_ascending = true
-
-        local not_steel = {}
-        local steel = {}
-        local stone = {}
-
-        for _, card in ipairs(G.hand.cards) do
-            if card and card.base and card.base.id then
-                local sort_key
-                local pile
-                if card.config and card.config.center and card.config.center.key == "m_stone" then
-                    sort_key = get_garbage_sort(card, is_ascending)
-                    pile = stone
-                else
-                    sort_key = get_garbage_sort(card, is_ascending)
-                    if card.config and card.config.center and card.config.center.key == "m_steel" then
-                        pile = steel
-                    else
-                        pile = not_steel
-                    end
-                end
-
-                table.insert(pile, {
-                    card = card,
-                    key = sort_key
-                })
-            end
-        end
-
-        piles[#piles + 1] = not_steel
-        piles[#piles + 1] = steel
-        piles[#piles + 1] = stone
-    elseif is_baron and is_shoot_the_moon then
-        local queens = {}
-        local kings = {}
-        local garbage = {}
-
-        for _, card in ipairs(G.hand.cards) do
-            if card and card.base and card.base.id then
-                local sort_key
-                local pile
-                if card.base.id == 13 then
-                    sort_key = get_royal_sort(card, is_ascending)
-                    pile = kings
-                elseif card.base.id == 12 then
-                    sort_key = get_royal_sort(card, is_ascending)
-                    pile = queens
-                else
-                    sort_key = get_garbage_sort(card, is_ascending)
-                    pile = garbage
-                end
-
-                table.insert(pile, {
-                    card = card,
-                    key = sort_key
-                })
-            end
-        end
-
-        piles[#piles + 1] = queens
-        piles[#piles + 1] = kings
-        piles[#piles + 1] = garbage
+    if is_baron and is_shoot_the_moon and not is_raised_fist then
+        return baron_moon_sort()
+    elseif is_raised_fist then
+        return raised_fist_sort(is_baron)
     elseif is_shoot_the_moon then
-        local not_steel_queens = {}
-        local steel_queens = {}
-        local garbage = {}
-        local stone = {}
-
-        for _, card in ipairs(G.hand.cards) do
-            if card and card.base and card.base.id then
-                local sort_key
-                local pile
-                if card.config and card.config.center and card.config.center.key == "m_stone" then
-                    sort_key = get_garbage_sort(card, is_ascending)
-                    pile = stone
-                elseif card.base.id == 12 then
-                    sort_key = get_royal_sort(card, is_ascending)
-                    if card.config and card.config.center and card.config.center.key == "m_steel" then
-                        pile = steel_queens
-                    else
-                        pile = not_steel_queens
-                    end
-                else
-                    sort_key = get_garbage_sort(card, is_ascending)
-                    pile = garbage
-                end
-
-                table.insert(pile, {
-                    card = card,
-                    key = sort_key
-                })
-            end
-        end
-
-        piles[#piles + 1] = not_steel_queens
-        piles[#piles + 1] = steel_queens
-        piles[#piles + 1] = garbage
-        piles[#piles + 1] = stone
+        return shoot_the_moon_sort()
     else
-        local the_pile = {}
-        for _, card in ipairs(G.hand.cards) do
-            local sort_key = get_garbage_sort(card, is_ascending)
-            local pile = the_pile
-
-            table.insert(pile, {
-                card = card,
-                key = sort_key
-            })
-        end
-
-        piles[#piles + 1] = the_pile
+        return rank_sort(is_ascending)
     end
-
-    return piles
 end
 
 -- TODO(denneyl): create an option to not apply royal sort in arcana/spectral packs
@@ -453,4 +345,190 @@ function stable_sort(tbl, comp)
     for _, val in ipairs(tbl) do
         val.__index = nil
     end
+end
+
+function raised_fist_sort(is_baron)
+    local is_ascending = true
+
+    if not contains_steel(is_baron) then
+        is_ascending = false
+        return rank_sort(is_ascending)
+    end
+
+    local piles = {}
+
+    local not_steel = {}
+    local steel = {}
+    local stone = {}
+
+    for _, card in ipairs(G.hand.cards) do
+        if card and card.base and card.base.id then
+            local sort_key
+            local pile
+            if card.config and card.config.center and card.config.center.key == "m_stone" then
+                sort_key = get_garbage_sort(card, is_ascending)
+                pile = stone
+            else
+                sort_key = get_garbage_sort(card, is_ascending)
+                if card.config and card.config.center and card.config.center.key == "m_steel" or
+                        (is_baron and card.base.id == 13) then
+                    -- if we have a baron, then kings are essentially steel
+                    pile = steel
+                else
+                    pile = not_steel
+                end
+            end
+
+            table.insert(pile, {
+                card = card,
+                key = sort_key
+            })
+        end
+    end
+
+    piles[#piles + 1] = not_steel
+    piles[#piles + 1] = steel
+    piles[#piles + 1] = stone
+
+    return piles
+end
+
+function baron_moon_sort()
+    local piles = {}
+
+    local queens = {}
+    local kings = {}
+    local garbage = {}
+    local stone = {}
+
+    for _, card in ipairs(G.hand.cards) do
+        if card and card.base and card.base.id then
+            local sort_key
+            local pile
+            if card.config and card.config.center and card.config.center.key == "m_stone" then
+                sort_key = get_garbage_sort(card, is_ascending)
+                pile = stone
+            elseif card.base.id == 13 then
+                sort_key = get_royal_sort(card, is_ascending)
+                pile = kings
+            elseif card.base.id == 12 then
+                sort_key = get_royal_sort(card, is_ascending)
+                pile = queens
+            else
+                sort_key = get_garbage_sort(card, is_ascending)
+                pile = garbage
+            end
+
+            table.insert(pile, {
+                card = card,
+                key = sort_key
+            })
+        end
+    end
+
+    piles[#piles + 1] = queens
+    piles[#piles + 1] = kings
+    piles[#piles + 1] = garbage
+    piles[#piles + 1] = stone
+
+    return piles
+end
+
+function shoot_the_moon_sort()
+    local is_ascending = false
+    if not contains_steel(false) then
+        return rank_sort(is_ascending)
+    end
+
+    local piles = {}
+
+    local not_steel_queens = {}
+    local steel_queens = {}
+    local garbage = {}
+    local stone = {}
+
+    for _, card in ipairs(G.hand.cards) do
+        if card and card.base and card.base.id then
+            local sort_key
+            local pile
+            if card.config and card.config.center and card.config.center.key == "m_stone" then
+                sort_key = get_garbage_sort(card, is_ascending)
+                pile = stone
+            elseif card.base.id == 12 then
+                sort_key = get_royal_sort(card, is_ascending)
+                if card.config and card.config.center and card.config.center.key == "m_steel" then
+                    pile = steel_queens
+                else
+                    pile = not_steel_queens
+                end
+            else
+                sort_key = get_garbage_sort(card, is_ascending)
+                pile = garbage
+            end
+
+            table.insert(pile, {
+                card = card,
+                key = sort_key
+            })
+        end
+    end
+
+    --this one
+    piles[#piles + 1] = not_steel_queens
+    piles[#piles + 1] = steel_queens
+    piles[#piles + 1] = garbage
+    piles[#piles + 1] = stone
+
+    return piles
+end
+
+function contains_steel(is_baron)
+    for _, card in ipairs(G.hand.cards) do
+        if card and card.base and card.base.id then
+            if card.config and card.config.center and card.config.center.key == "m_steel" or
+                    (is_baron and card.base.id == 13 and not card.config.center.key == "m_stone") then
+                -- if we have a baron, then kings are essentially steel
+                -- as long as they're not stone cards with kings underneath!
+                -- TODO(denneyl) is card:is_rank() a thing yet?
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+--TODO(denneyl) probably a better way to do this by calling existing APIs but this works for now
+-- """""""temporary solution""""""" :)
+function rank_sort(is_ascending)
+    local piles = {}
+
+    local not_stone = {}
+    local stone = {}
+
+    for _, card in ipairs(G.hand.cards) do
+        if card and card.base and card.base.id then
+            local sort_key
+            local pile
+            if card.config and card.config.center then
+                if card.config.center.key == "m_stone" then
+                    sort_key = get_garbage_sort(card, is_ascending)
+                    pile = stone
+                else
+                    sort_key = get_garbage_sort(card, is_ascending)
+                    pile = not_stone
+                end
+            end
+
+            table.insert(pile, {
+                card = card,
+                key = sort_key
+            })
+        end
+    end
+
+    piles[#piles + 1] = not_stone
+    piles[#piles + 1] = stone
+
+    return piles
 end
